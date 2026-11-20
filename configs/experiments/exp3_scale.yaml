@@ -1,0 +1,26 @@
+experiment: exp3
+data_config: configs/data.yaml
+seed: 0
+device: cuda
+rois:
+  - early_v1v3
+  - ventral
+  - nsdgeneral
+fractions:
+  - 0.10
+  - 0.25
+  - 0.50
+  - 0.75
+  - 1.0
+subset_seeds:
+  - 0
+  - 1
+  - 2
+lambdas:
+  start: 1.0
+  stop: 1.0e8
+  num: 17
+statistics:
+  bootstrap: false
+  permutation: false
+output_dir: outputs/exp3

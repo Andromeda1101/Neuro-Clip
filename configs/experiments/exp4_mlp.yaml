@@ -1,0 +1,26 @@
+experiment: exp4
+data_config: configs/data.yaml
+seed: 0
+device: cuda
+rois:
+  - nsdgeneral
+  - early_v1v3
+  - ventral
+lambdas:
+  start: 1.0
+  stop: 1.0e8
+  num: 17
+mlp:
+  hidden_dims:
+    - 1024
+    - 2048
+  dropout: 0.5
+  weight_decay: 1.0e-4
+  lr: 1.0e-3
+  max_epochs: 100
+  patience: 10
+  batch_size: 256
+statistics:
+  bootstrap: false
+  permutation: false
+output_dir: outputs/exp4

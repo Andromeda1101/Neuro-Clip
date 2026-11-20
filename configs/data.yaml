@@ -1,0 +1,30 @@
+nsd_root: /root/autodl-fs/nsd
+subject: 1
+space: func1pt8mm
+beta_version: betas_fithrf_GLMdenoise_RR
+beta_scale: 300
+trials_per_session: 750
+n_val: 300
+split_seed: 0
+min_test_repeats: 3
+gallery_size: 300
+gallery_seed: 0
+processed_dir: data/processed
+rois:
+  - early_v1v3
+  - midventral
+  - ventral
+  - nsdgeneral
+voxel_screening:
+  enabled: false
+  top_fraction: 0.5
+  seed: 0
+clip:
+  model_name: openai/clip-vit-large-patch14
+  batch_size: 32
+  device: cuda
+reference:
+  train_images: 8640
+  val_images: 300
+  test_images: 1000
+  nsdgeneral_voxels: 15724
