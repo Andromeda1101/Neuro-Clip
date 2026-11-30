@@ -44,28 +44,37 @@ def resolve_device(device: str) -> str:
     return device
 
 
+def _factorize(x_tensor, z_tensor):
+    """Shared eigendecomposition for the whole lambda grid."""
+    import torch
+
+    n_trials, n_voxels = x_tensor.shape
+    primal = n_trials >= n_voxels
+    if primal:
+        gram = x_tensor.T @ x_tensor
+        projected = x_tensor.T @ z_tensor
+    else:
+        gram = x_tensor @ x_tensor.T
+        projected = z_tensor
+    gram = 0.5 * (gram + gram.T)
+    evals, evecs = torch.linalg.eigh(gram)
+    return primal, evals.clamp_min(0), evecs, projected
+
+
+def _weight_from_factors(x_tensor, primal, evals, evecs, projected, lam: float):
+    coeff = (evecs.T @ projected) / (evals[:, None] + lam)
+    if primal:
+        return evecs @ coeff
+    return x_tensor.T @ (evecs @ coeff)
+
+
 def _ridge_weight(responses, targets, lam: float, device: str):
     import torch
 
     x_tensor = torch.as_tensor(responses, dtype=torch.float32, device=device)
     z_tensor = torch.as_tensor(targets, dtype=torch.float32, device=device)
-    n_trials, n_voxels = x_tensor.shape
-    if n_trials >= n_voxels:
-        gram = x_tensor.T @ x_tensor
-        gram = 0.5 * (gram + gram.T)
-        evals, evecs = torch.linalg.eigh(gram)
-        evals = evals.clamp_min(0)
-        coeff = evecs.T @ (x_tensor.T @ z_tensor)
-        coeff = coeff / (evals[:, None] + lam)
-        weight = evecs @ coeff
-    else:
-        gram = x_tensor @ x_tensor.T
-        gram = 0.5 * (gram + gram.T)
-        evals, evecs = torch.linalg.eigh(gram)
-        evals = evals.clamp_min(0)
-        coeff = evecs.T @ z_tensor
-        coeff = coeff / (evals[:, None] + lam)
-        weight = x_tensor.T @ (evecs @ coeff)
+    primal, evals, evecs, projected = _factorize(x_tensor, z_tensor)
+    weight = _weight_from_factors(x_tensor, primal, evals, evecs, projected, lam)
     return weight.detach().cpu().numpy().astype(np.float32, copy=False)
 
 
@@ -98,12 +107,28 @@ def select_ridge(
     x_centered = x_train - x_mean
     z_centered = z_train - z_mean
 
+    import torch
+
+    try:
+        x_tensor = torch.as_tensor(x_centered, dtype=torch.float32, device=device)
+        z_tensor = torch.as_tensor(z_centered, dtype=torch.float32, device=device)
+        primal, evals, evecs, projected = _factorize(x_tensor, z_tensor)
+    except RuntimeError as exc:
+        if device != "cuda" or "out of memory" not in str(exc).lower():
+            raise
+        torch.cuda.empty_cache()
+        device = "cpu"
+        x_tensor = torch.as_tensor(x_centered, dtype=torch.float32, device=device)
+        z_tensor = torch.as_tensor(z_centered, dtype=torch.float32, device=device)
+        primal, evals, evecs, projected = _factorize(x_tensor, z_tensor)
+
     best_model: RidgeModel | None = None
     best_key: tuple[float, float] | None = None
     path: list[dict] = []
     for lam in np.asarray(lambdas, dtype=np.float64):
-        weight = _ridge_weight(x_centered, z_centered, float(lam), device)
-        model = RidgeModel(weight=weight, x_mean=x_mean, z_mean=z_mean, lam=float(lam))
+        weight = _weight_from_factors(x_tensor, primal, evals, evecs, projected, float(lam))
+        weight_np = weight.detach().cpu().numpy().astype(np.float32, copy=False)
+        model = RidgeModel(weight=weight_np, x_mean=x_mean, z_mean=z_mean, lam=float(lam))
         metrics = score_retrieval(predict_ridge(model, x_val), z_val)
         record = {
             "lambda": float(lam),
