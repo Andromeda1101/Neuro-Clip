@@ -34,23 +34,102 @@ def embeddings_for_ids(
 
 
 def _image_features(model, pixel_values):
-    """Return the projected image embedding, shape ``(batch, projection_dim)``.
-
-    Recent transformers builds project inside ``get_image_features`` and put
-    the result back on ``pooler_output``. Older builds return either a tensor
-    or an unprojected vision pooler.
-    """
+    """Return 768-d CLIP image features. Transformers 5 already projects them."""
     if hasattr(model, "get_image_features"):
         output = model.get_image_features(pixel_values=pixel_values)
     else:
         output = model.vision_model(pixel_values=pixel_values)
     if hasattr(output, "image_embeds") and output.image_embeds is not None:
         return output.image_embeds
-    pooled = output.pooler_output if hasattr(output, "pooler_output") else output
-    projection = model.visual_projection
-    if pooled.shape[-1] == projection.in_features:
-        return projection(pooled)
-    return pooled
+    pooled = getattr(output, "pooler_output", None)
+    if pooled is None:
+        return output
+    if pooled.shape[-1] == CLIP_DIM:
+        return pooled
+    return model.visual_projection(pooled)
+
+
+def _feature_matrix(output):
+    """Pull a ``(batch, dim)`` tensor out of a Transformers 4 or 5 return value."""
+    import torch
+
+    if hasattr(output, "image_embeds") and output.image_embeds is not None:
+        matrix = output.image_embeds
+    elif hasattr(output, "text_embeds") and output.text_embeds is not None:
+        matrix = output.text_embeds
+    elif hasattr(output, "pooler_output") and output.pooler_output is not None:
+        matrix = output.pooler_output
+    elif isinstance(output, tuple):
+        matrix = output[0]
+    else:
+        matrix = output
+    if not torch.is_tensor(matrix):
+        raise TypeError(f"CLIP returned {type(output).__name__}, not a feature tensor")
+    return matrix
+
+
+def encode_clip_texts(
+    texts: list[str],
+    model_name: str = CLIP_MODEL_NAME,
+    batch_size: int = 64,
+    device: str = "cpu",
+) -> np.ndarray:
+    """Encode texts with the frozen CLIP text tower and L2-normalize each row."""
+    import torch
+    from tqdm import tqdm
+    from transformers import CLIPModel, CLIPProcessor
+
+    if not texts:
+        return np.zeros((0, CLIP_DIM), dtype=np.float32)
+    if device == "cuda" and not torch.cuda.is_available():
+        device = "cpu"
+    processor = CLIPProcessor.from_pretrained(model_name)
+    model = CLIPModel.from_pretrained(model_name).to(device)
+    model.eval()
+    rows = []
+    with torch.no_grad():
+        for start in tqdm(range(0, len(texts), batch_size), desc="CLIP text"):
+            batch = texts[start : start + batch_size]
+            encoded = processor(text=batch, return_tensors="pt", padding=True, truncation=True)
+            encoded = {key: value.to(device) for key, value in encoded.items()}
+            features = _feature_matrix(model.get_text_features(**encoded))
+            rows.append(features.detach().float().cpu().numpy())
+    embeddings = l2_normalize(np.concatenate(rows, axis=0))
+    if embeddings.shape[1] != CLIP_DIM:
+        raise ValueError(f"{model_name} text features have dim {embeddings.shape[1]}, expected {CLIP_DIM}")
+    return embeddings
+
+
+def encode_clip_pils(
+    images,
+    model_name: str = CLIP_MODEL_NAME,
+    batch_size: int = 16,
+    device: str = "cpu",
+) -> np.ndarray:
+    """Encode PIL images with the frozen CLIP image tower and L2-normalize."""
+    import torch
+    from tqdm import tqdm
+    from transformers import CLIPModel, CLIPProcessor
+
+    if len(images) == 0:
+        return np.zeros((0, CLIP_DIM), dtype=np.float32)
+    if device == "cuda" and not torch.cuda.is_available():
+        device = "cpu"
+    processor = CLIPProcessor.from_pretrained(model_name)
+    model = CLIPModel.from_pretrained(model_name).to(device)
+    model.eval()
+    rows = []
+    with torch.no_grad():
+        for start in tqdm(range(0, len(images), batch_size), desc="CLIP image"):
+            batch = images[start : start + batch_size]
+            encoded = processor(images=batch, return_tensors="pt")
+            pixel_values = encoded["pixel_values"].to(device)
+            features = _feature_matrix(model.get_image_features(pixel_values=pixel_values))
+            rows.append(features.detach().float().cpu().numpy())
+    embeddings = l2_normalize(np.concatenate(rows, axis=0))
+    if embeddings.shape[1] != CLIP_DIM:
+        raise ValueError(f"{model_name} image features have dim {embeddings.shape[1]}, expected {CLIP_DIM}")
+    return embeddings
 
 
 def extract_clip_embeddings(
@@ -76,39 +155,48 @@ def extract_clip_embeddings(
 
     ids = np.unique(np.asarray(image_ids, dtype=np.int64))
     destination = Path(cache_path)
+    cached_ids = np.zeros(0, dtype=np.int64)
+    cached_embeddings = np.zeros((0, CLIP_DIM), dtype=np.float32)
     if destination.is_file() and not overwrite:
         cached = np.load(destination)
         cached_ids = cached["ids"].astype(np.int64, copy=False)
+        cached_embeddings = l2_normalize(cached["embeddings"])
         if set(ids.tolist()).issubset(set(cached_ids.tolist())):
-            return cached_ids, l2_normalize(cached["embeddings"])
+            return cached_ids, cached_embeddings
 
-    if device == "cuda" and not torch.cuda.is_available():
-        device = "cpu"
+    have = set(cached_ids.tolist())
+    missing = np.asarray([image_id for image_id in ids.tolist() if image_id not in have], dtype=np.int64)
+    if missing.size:
+        if device == "cuda" and not torch.cuda.is_available():
+            device = "cpu"
+        processor = CLIPProcessor.from_pretrained(model_name)
+        model = CLIPModel.from_pretrained(model_name).to(device)
+        model.eval()
+        new_embeddings = np.zeros((missing.size, CLIP_DIM), dtype=np.float32)
+        with h5py.File(stimuli_hdf5, "r") as handle:
+            if "imgBrick" not in handle:
+                raise KeyError(f"{stimuli_hdf5} has no imgBrick dataset")
+            brick = handle["imgBrick"]
+            for start in tqdm(range(0, missing.size, batch_size), desc="CLIP"):
+                batch_ids = missing[start : start + batch_size]
+                images = [Image.fromarray(np.asarray(brick[int(image_id)])) for image_id in batch_ids]
+                encoded = processor(images=images, return_tensors="pt")
+                pixel_values = encoded["pixel_values"].to(device)
+                with torch.no_grad():
+                    features = _image_features(model, pixel_values)
+                features = features.detach().float().cpu().numpy()
+                if features.shape[1] != CLIP_DIM:
+                    raise ValueError(
+                        f"{model_name} returned dimension {features.shape[1]}, expected {CLIP_DIM}"
+                    )
+                new_embeddings[start : start + batch_ids.size] = features
+        new_embeddings = l2_normalize(new_embeddings)
+        cached_ids = np.concatenate([cached_ids, missing])
+        cached_embeddings = np.concatenate([cached_embeddings, new_embeddings], axis=0)
 
-    processor = CLIPProcessor.from_pretrained(model_name)
-    model = CLIPModel.from_pretrained(model_name).to(device)
-    model.eval()
-
-    embeddings = np.zeros((ids.size, CLIP_DIM), dtype=np.float32)
-    with h5py.File(stimuli_hdf5, "r") as handle:
-        if "imgBrick" not in handle:
-            raise KeyError(f"{stimuli_hdf5} has no imgBrick dataset")
-        brick = handle["imgBrick"]
-        for start in tqdm(range(0, ids.size, batch_size), desc="CLIP"):
-            batch_ids = ids[start : start + batch_size]
-            images = [Image.fromarray(np.asarray(brick[int(image_id)])) for image_id in batch_ids]
-            encoded = processor(images=images, return_tensors="pt")
-            pixel_values = encoded["pixel_values"].to(device)
-            with torch.no_grad():
-                features = _image_features(model, pixel_values)
-            features = features.detach().float().cpu().numpy()
-            if features.shape[1] != CLIP_DIM:
-                raise ValueError(
-                    f"{model_name} returned dimension {features.shape[1]}, expected {CLIP_DIM}"
-                )
-            embeddings[start : start + batch_ids.size] = features
-
-    embeddings = l2_normalize(embeddings)
+    order = np.argsort(cached_ids)
+    cached_ids = cached_ids[order]
+    cached_embeddings = cached_embeddings[order]
     destination.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(destination, ids=ids, embeddings=embeddings)
-    return ids, embeddings
+    np.savez(destination, ids=cached_ids, embeddings=cached_embeddings)
+    return cached_ids, cached_embeddings

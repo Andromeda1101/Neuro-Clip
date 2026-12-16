@@ -1,0 +1,22 @@
+experiment: exp5
+data_config: configs/data.yaml
+seed: 0
+device: cuda
+rois:
+  - early_v1v3
+  - midventral
+  - ventral
+  - nsdgeneral
+lambdas:
+  start: 1.0
+  stop: 1.0e8
+  num: 17
+tau: 0.01
+voxel_match:
+  n_repeats: 20
+  seed: 0
+statistics:
+  n_boot: 1000
+  seed: 0
+predictions_dir: outputs/exp2
+output_dir: outputs/exp5

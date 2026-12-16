@@ -222,3 +222,4 @@ __marimo__/
 # NSD downloads, prepared matrices, and experiment outputs
 data/
 outputs/
+!src/*/data
