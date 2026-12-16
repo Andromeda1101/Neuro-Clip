@@ -49,6 +49,89 @@ def _image_features(model, pixel_values):
     return model.visual_projection(pooled)
 
 
+def _feature_matrix(output):
+    """Pull a ``(batch, dim)`` tensor out of a Transformers 4 or 5 return value."""
+    import torch
+
+    if hasattr(output, "image_embeds") and output.image_embeds is not None:
+        matrix = output.image_embeds
+    elif hasattr(output, "text_embeds") and output.text_embeds is not None:
+        matrix = output.text_embeds
+    elif hasattr(output, "pooler_output") and output.pooler_output is not None:
+        matrix = output.pooler_output
+    elif isinstance(output, tuple):
+        matrix = output[0]
+    else:
+        matrix = output
+    if not torch.is_tensor(matrix):
+        raise TypeError(f"CLIP returned {type(output).__name__}, not a feature tensor")
+    return matrix
+
+
+def encode_clip_texts(
+    texts: list[str],
+    model_name: str = CLIP_MODEL_NAME,
+    batch_size: int = 64,
+    device: str = "cpu",
+) -> np.ndarray:
+    """Encode texts with the frozen CLIP text tower and L2-normalize each row."""
+    import torch
+    from tqdm import tqdm
+    from transformers import CLIPModel, CLIPProcessor
+
+    if not texts:
+        return np.zeros((0, CLIP_DIM), dtype=np.float32)
+    if device == "cuda" and not torch.cuda.is_available():
+        device = "cpu"
+    processor = CLIPProcessor.from_pretrained(model_name)
+    model = CLIPModel.from_pretrained(model_name).to(device)
+    model.eval()
+    rows = []
+    with torch.no_grad():
+        for start in tqdm(range(0, len(texts), batch_size), desc="CLIP text"):
+            batch = texts[start : start + batch_size]
+            encoded = processor(text=batch, return_tensors="pt", padding=True, truncation=True)
+            encoded = {key: value.to(device) for key, value in encoded.items()}
+            features = _feature_matrix(model.get_text_features(**encoded))
+            rows.append(features.detach().float().cpu().numpy())
+    embeddings = l2_normalize(np.concatenate(rows, axis=0))
+    if embeddings.shape[1] != CLIP_DIM:
+        raise ValueError(f"{model_name} text features have dim {embeddings.shape[1]}, expected {CLIP_DIM}")
+    return embeddings
+
+
+def encode_clip_pils(
+    images,
+    model_name: str = CLIP_MODEL_NAME,
+    batch_size: int = 16,
+    device: str = "cpu",
+) -> np.ndarray:
+    """Encode PIL images with the frozen CLIP image tower and L2-normalize."""
+    import torch
+    from tqdm import tqdm
+    from transformers import CLIPModel, CLIPProcessor
+
+    if len(images) == 0:
+        return np.zeros((0, CLIP_DIM), dtype=np.float32)
+    if device == "cuda" and not torch.cuda.is_available():
+        device = "cpu"
+    processor = CLIPProcessor.from_pretrained(model_name)
+    model = CLIPModel.from_pretrained(model_name).to(device)
+    model.eval()
+    rows = []
+    with torch.no_grad():
+        for start in tqdm(range(0, len(images), batch_size), desc="CLIP image"):
+            batch = images[start : start + batch_size]
+            encoded = processor(images=batch, return_tensors="pt")
+            pixel_values = encoded["pixel_values"].to(device)
+            features = _feature_matrix(model.get_image_features(pixel_values=pixel_values))
+            rows.append(features.detach().float().cpu().numpy())
+    embeddings = l2_normalize(np.concatenate(rows, axis=0))
+    if embeddings.shape[1] != CLIP_DIM:
+        raise ValueError(f"{model_name} image features have dim {embeddings.shape[1]}, expected {CLIP_DIM}")
+    return embeddings
+
+
 def extract_clip_embeddings(
     stimuli_hdf5: str | Path,
     image_ids: np.ndarray,

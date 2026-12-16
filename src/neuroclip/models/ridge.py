@@ -144,3 +144,60 @@ def select_ridge(
     if best_model is None:
         raise RuntimeError("lambda grid produced no model")
     return best_model, path
+
+
+def select_ridge_mse(
+    x_train: np.ndarray,
+    z_train: np.ndarray,
+    x_val: np.ndarray,
+    z_val: np.ndarray,
+    lambdas: np.ndarray,
+    device: str = "cpu",
+) -> tuple[RidgeModel, list[dict]]:
+    """Pick lambda by validation mean squared error. Smaller lambda breaks ties.
+
+    Used for the stimulus-side residual map. The brain decoder still uses
+    ``select_ridge``.
+    """
+    x_train = np.asarray(x_train, dtype=np.float32)
+    z_train = np.asarray(z_train, dtype=np.float32)
+    x_val = np.asarray(x_val, dtype=np.float32)
+    z_val = np.asarray(z_val, dtype=np.float32)
+    device = resolve_device(device)
+    x_mean = x_train.mean(axis=0).astype(np.float32)
+    z_mean = z_train.mean(axis=0).astype(np.float32)
+    x_centered = x_train - x_mean
+    z_centered = z_train - z_mean
+
+    import torch
+
+    try:
+        x_tensor = torch.as_tensor(x_centered, dtype=torch.float32, device=device)
+        z_tensor = torch.as_tensor(z_centered, dtype=torch.float32, device=device)
+        primal, evals, evecs, projected = _factorize(x_tensor, z_tensor)
+    except RuntimeError as exc:
+        if device != "cuda" or "out of memory" not in str(exc).lower():
+            raise
+        torch.cuda.empty_cache()
+        device = "cpu"
+        x_tensor = torch.as_tensor(x_centered, dtype=torch.float32, device=device)
+        z_tensor = torch.as_tensor(z_centered, dtype=torch.float32, device=device)
+        primal, evals, evecs, projected = _factorize(x_tensor, z_tensor)
+
+    best_model: RidgeModel | None = None
+    best_key: tuple[float, float] | None = None
+    path: list[dict] = []
+    for lam in np.asarray(lambdas, dtype=np.float64):
+        weight = _weight_from_factors(x_tensor, primal, evals, evecs, projected, float(lam))
+        weight_np = weight.detach().cpu().numpy().astype(np.float32, copy=False)
+        model = RidgeModel(weight=weight_np, x_mean=x_mean, z_mean=z_mean, lam=float(lam))
+        residual = predict_ridge(model, x_val) - z_val
+        mse = float(np.mean(residual**2))
+        path.append({"lambda": float(lam), "val_mse": mse})
+        key = (mse, float(lam))
+        if best_key is None or key < best_key:
+            best_key = key
+            best_model = model
+    if best_model is None:
+        raise RuntimeError("lambda grid produced no model")
+    return best_model, path
