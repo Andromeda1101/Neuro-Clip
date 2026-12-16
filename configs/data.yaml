@@ -1,4 +1,4 @@
-nsd_root: /root/autodl-fs/nsd
+nsd_root: /home/wzy/data/nsd
 subject: 1
 space: func1pt8mm
 beta_version: betas_fithrf_GLMdenoise_RR

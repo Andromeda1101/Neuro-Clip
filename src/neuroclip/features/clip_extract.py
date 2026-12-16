@@ -34,18 +34,23 @@ def embeddings_for_ids(
 
 
 def _image_features(model, pixel_values):
+    """Return the projected image embedding, shape ``(batch, projection_dim)``.
+
+    Recent transformers builds project inside ``get_image_features`` and put
+    the result back on ``pooler_output``. Older builds return either a tensor
+    or an unprojected vision pooler.
+    """
     if hasattr(model, "get_image_features"):
         output = model.get_image_features(pixel_values=pixel_values)
     else:
-        vision = model.vision_model(pixel_values=pixel_values)
-        pooled = vision.pooler_output
-        output = model.visual_projection(pooled)
-    if hasattr(output, "image_embeds"):
+        output = model.vision_model(pixel_values=pixel_values)
+    if hasattr(output, "image_embeds") and output.image_embeds is not None:
         return output.image_embeds
-    if hasattr(output, "pooler_output"):
-        projected = model.visual_projection(output.pooler_output)
-        return projected
-    return output
+    pooled = output.pooler_output if hasattr(output, "pooler_output") else output
+    projection = model.visual_projection
+    if pooled.shape[-1] == projection.in_features:
+        return projection(pooled)
+    return pooled
 
 
 def extract_clip_embeddings(

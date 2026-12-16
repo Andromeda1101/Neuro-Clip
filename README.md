@@ -11,7 +11,7 @@ pip install -r requirements.txt
 export PYTHONPATH=src
 ```
 
-需要 Subject 1 的 NSD 预处理 beta、脑区掩膜、`nsd_expdesign.mat` 和刺激 HDF5。文件清单在实验协议的数据附录。把数据放在 `data/nsd/`，或修改 `configs/data.yaml` 的 `nsd_root`。
+需要 Subject 1 的 NSD 预处理 beta、脑区掩膜、`nsd_expdesign.mat` 和刺激 HDF5。文件清单在实验协议的数据附录。数据在 `/home/wzy/data/nsd`，由 `configs/data.yaml` 的 `nsd_root` 指向该目录。
 
 ## 运行
 

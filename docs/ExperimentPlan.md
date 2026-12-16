@@ -280,17 +280,17 @@ data/processed/subj01/rois/<roi>/{train,val,test}_*.npy
 
 ## 16. 数据附录
 
-默认数据根目录是仓库下的 `data/nsd`。只需要一名被试的下列文件。
+数据根目录是 `/home/wzy/data/nsd`，与 `configs/data.yaml` 的 `nsd_root` 一致。只需要一名被试的下列文件。
 
 ```text
-data/nsd/nsddata_betas/ppdata/subj01/func1pt8mm/betas_fithrf_GLMdenoise_RR/betas_sessionXX.nii.gz
-data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/nsdgeneral.nii.gz
-data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/prf-visualrois.nii.gz
-data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/streams.nii.gz
-data/nsd/nsddata/experiments/nsd/nsd_expdesign.mat
-data/nsd/nsddata_stimuli/stimuli/nsd/nsd_stimuli.hdf5
-data/nsd/nsddata/freesurfer/subj01/label/prf-visualrois.mgz.ctab   # 可选，用于核对
-data/nsd/nsddata/freesurfer/subj01/label/streams.mgz.ctab           # 可选，用于核对
+/home/wzy/data/nsd/nsddata_betas/ppdata/subj01/func1pt8mm/betas_fithrf_GLMdenoise_RR/betas_sessionXX.nii.gz
+/home/wzy/data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/nsdgeneral.nii.gz
+/home/wzy/data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/prf-visualrois.nii.gz
+/home/wzy/data/nsd/nsddata/ppdata/subj01/func1pt8mm/roi/streams.nii.gz
+/home/wzy/data/nsd/nsddata/experiments/nsd/nsd_expdesign.mat
+/home/wzy/data/nsd/nsddata_stimuli/stimuli/nsd/nsd_stimuli.hdf5
+/home/wzy/data/nsd/nsddata/freesurfer/subj01/label/prf-visualrois.mgz.ctab   # 可选，用于核对
+/home/wzy/data/nsd/nsddata/freesurfer/subj01/label/streams.mgz.ctab           # 可选，用于核对
 ```
 
 `nsd_stimuli.hdf5` 中的图像数组名为 `imgBrick`，形状 `(73000, 425, 425, 3)`。

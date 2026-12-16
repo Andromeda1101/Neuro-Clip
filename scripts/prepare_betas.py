@@ -59,7 +59,7 @@ def _save_matrix(root: Path, name: str, responses: np.ndarray, image_ids: np.nda
     np.save(root / f"{name}_image_ids.npy", np.asarray(image_ids, dtype=np.int64))
 
 
-def prepare(config_path: Path) -> None:
+def prepare(config_path: Path, rois: list[str] | None = None) -> None:
     cfg = load_yaml(config_path)
     nsd_root = resolve_path(cfg["nsd_root"])
     subject = int(cfg["subject"])
@@ -108,7 +108,8 @@ def prepare(config_path: Path) -> None:
 
     screening_cfg = cfg.get("voxel_screening", {})
     roi_meta = {}
-    for roi_name in cfg["rois"]:
+    selected_rois = list(rois) if rois else list(cfg["rois"])
+    for roi_name in selected_rois:
         mask, ctab_status = load_roi_mask(nsd_root, subject, space, roi_name)
         chunks = []
         for session_index, responses in iter_roi_sessions(
@@ -170,6 +171,14 @@ def prepare(config_path: Path) -> None:
             )
 
     report["excluded_shared_ids"] = excluded.tolist()
+    meta_path = subject_dir / "meta.json"
+    if meta_path.is_file():
+        import json
+
+        previous = json.loads(meta_path.read_text(encoding="utf-8")).get("rois", {})
+        if isinstance(previous, dict):
+            previous.update(roi_meta)
+            roi_meta = previous
     payload = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "subject": subject,
@@ -191,8 +200,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description="Prepare NSD betas for CLIP decoding")
     parser.add_argument("--config", default="configs/data.yaml")
+    parser.add_argument(
+        "--rois",
+        nargs="+",
+        default=None,
+        help="ROI names to prepare. Defaults to the rois list in the config.",
+    )
     args = parser.parse_args()
-    prepare(resolve_path(args.config))
+    prepare(resolve_path(args.config), rois=args.rois)
 
 
 if __name__ == "__main__":
