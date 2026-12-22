@@ -18,10 +18,12 @@ def test_perfect_retrieval_and_chance_level():
     perfect = score_retrieval(gallery, gallery)
     assert perfect["acc@1"] == 1.0
     assert perfect["acc@5"] == 1.0
+    assert perfect["acc@10"] == 1.0
     assert perfect["pairwise"] == 1.0
     assert perfect["mse"] == 0.0
     assert perfect["chance_at_1"] == 0.1
     assert perfect["chance_at_5"] == 0.5
+    assert perfect["chance_at_10"] == 1.0
 
     rng = np.random.default_rng(0)
     pred = l2_normalize(rng.normal(size=(200, 16)))
@@ -29,8 +31,10 @@ def test_perfect_retrieval_and_chance_level():
     random_scores = score_retrieval(pred, candidates)
     assert random_scores["acc@1"] < 0.05
     assert random_scores["acc@5"] < 0.1
+    assert random_scores["acc@10"] < 0.15
     assert 0.45 <= random_scores["pairwise"] <= 0.55
     assert abs(random_scores["chance_at_1"] - 1 / 200) < 1e-12
+    assert abs(random_scores["chance_at_10"] - 10 / 200) < 1e-12
 
 
 def test_bootstrap_and_permutation():
@@ -39,6 +43,7 @@ def test_bootstrap_and_permutation():
     assert interval["lo"] == 1.0 and interval["hi"] == 1.0
     boot = gallery_bootstrap(gallery, gallery, n_boot=20, seed=0)
     assert boot["acc@1"]["lo"] == 1.0
+    assert boot["acc@10"]["lo"] == 1.0
     permutation = permutation_test(gallery, gallery, n_perm=40, seed=0)
     assert permutation["p_value"] < 0.1
     assert permutation["observed_acc@1"] == 1.0

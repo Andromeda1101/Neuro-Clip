@@ -105,12 +105,15 @@ def caption_scores(pred: np.ndarray, captions: np.ndarray) -> dict:
     return {
         "acc@1": metrics["acc@1"],
         "acc@5": metrics["acc@5"],
+        "acc@10": metrics["acc@10"],
         "cosine_mean": metrics["cosine_mean"],
         "n": metrics["n"],
         "chance_at_1": metrics["chance_at_1"],
         "chance_at_5": metrics["chance_at_5"],
+        "chance_at_10": metrics["chance_at_10"],
         "hit_at_1": (metrics["ranks"] == 0).astype(np.float64),
         "hit_at_5": (metrics["ranks"] < 5).astype(np.float64),
+        "hit_at_10": (metrics["ranks"] < 10).astype(np.float64),
         "cosine_each": metrics["cosine_each"],
     }
 

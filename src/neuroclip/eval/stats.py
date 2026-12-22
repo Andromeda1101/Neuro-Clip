@@ -35,14 +35,16 @@ def bootstrap_ci(
 
 
 def gallery_bootstrap(pred: np.ndarray, gallery: np.ndarray, n_boot: int, seed: int) -> dict:
-    """Bootstrap Acc@1, Acc@5, and pairwise accuracy over query images."""
+    """Bootstrap Acc@1, Acc@5, Acc@10, and pairwise accuracy over query images."""
     metrics = score_retrieval(pred, gallery)
     hit_at_1 = (metrics["ranks"] == 0).astype(np.float64)
     hit_at_5 = (metrics["ranks"] < 5).astype(np.float64)
+    hit_at_10 = (metrics["ranks"] < 10).astype(np.float64)
     return {
         "acc@1": bootstrap_ci(hit_at_1, n_boot=n_boot, seed=seed),
         "acc@5": bootstrap_ci(hit_at_5, n_boot=n_boot, seed=seed + 1),
         "pairwise": bootstrap_ci(metrics["pairwise_each"], n_boot=n_boot, seed=seed + 2),
+        "acc@10": bootstrap_ci(hit_at_10, n_boot=n_boot, seed=seed + 3),
     }
 
 

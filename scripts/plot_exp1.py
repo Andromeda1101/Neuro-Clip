@@ -42,11 +42,11 @@ def _example_rows(ranks: np.ndarray, n_hit: int, n_miss: int) -> list[int]:
 
 def plot_scores(metrics: dict, destination: Path) -> None:
     gallery = metrics["scores"]["gallery300"]
-    labels = ["Acc@1", "Acc@5"]
-    real = [gallery["acc@1"], gallery["acc@5"]]
-    chance = [gallery["chance_at_1"], gallery["chance_at_5"]]
+    labels = ["Acc@1", "Acc@5", "Acc@10"]
+    real = [gallery["acc@1"], gallery["acc@5"], gallery["acc@10"]]
+    chance = [gallery["chance_at_1"], gallery["chance_at_5"], gallery["chance_at_10"]]
     shuffle = metrics.get("shuffle_control", {}).get("scores", {}).get("gallery300", {})
-    shuffle_values = [shuffle.get("acc@1"), shuffle.get("acc@5")]
+    shuffle_values = [shuffle.get("acc@1"), shuffle.get("acc@5"), shuffle.get("acc@10")]
     positions = np.arange(len(labels))
     width = 0.25
     figure, axis = plt.subplots(figsize=(6.2, 4.2))

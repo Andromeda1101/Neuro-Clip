@@ -88,6 +88,7 @@ def run_exp1(experiment: dict, data_cfg: dict) -> dict:
 
     shuffle_cfg = experiment.get("shuffle_control", {"enabled": True, "seed": 0})
     shuffle_block = None
+    shuffle_pred = None
     if shuffle_cfg.get("enabled", True):
         shuffled_z = shuffle_rows(bundle["z_train"], seed=int(shuffle_cfg.get("seed", 0)))
         shuffle_model, shuffle_path, shuffle_pred = fit_ridge_split(
@@ -161,6 +162,15 @@ def run_exp1(experiment: dict, data_cfg: dict) -> dict:
         split["gallery_ids"],
         bundle["subset"],
     )
+    if shuffle_pred is not None:
+        _save_prediction(
+            destination / "predictions_shuffle.npz",
+            shuffle_pred,
+            bundle["z_test"],
+            arrays["test_ids"],
+            split["gallery_ids"],
+            bundle["subset"],
+        )
     LOGGER.info("exp1 %s Acc@1 gallery=%s", roi, scores["gallery300"]["acc@1"])
     return payload
 
@@ -238,6 +248,7 @@ def run_exp2(experiment: dict, data_cfg: dict) -> dict:
                     "selected_lambda": best["lambda"],
                     "acc@1": scores["gallery300"]["acc@1"],
                     "acc@5": scores["gallery300"]["acc@5"],
+                    "acc@10": scores["gallery300"]["acc@10"],
                     "pairwise": scores["gallery300"]["pairwise"],
                     "cosine_mean": scores["gallery300"]["cosine_mean"],
                 }
@@ -245,6 +256,7 @@ def run_exp2(experiment: dict, data_cfg: dict) -> dict:
         matched["rois"][roi] = {
             "acc@1": repeat_summary([item["acc@1"] for item in per_repeat]),
             "acc@5": repeat_summary([item["acc@5"] for item in per_repeat]),
+            "acc@10": repeat_summary([item["acc@10"] for item in per_repeat]),
             "pairwise": repeat_summary([item["pairwise"] for item in per_repeat]),
             "cosine_mean": repeat_summary([item["cosine_mean"] for item in per_repeat]),
         }
